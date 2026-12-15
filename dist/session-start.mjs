@@ -2891,6 +2891,19 @@ async function buildWorkspaceSnapshot(workspaceDir, options = {}) {
 import fs3 from "node:fs";
 import os4 from "node:os";
 import path4 from "node:path";
+function readNonEmptyId(a, b) {
+  for (const v of [a, b]) {
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return null;
+}
+function isSubagentSession(payload) {
+  const convId = readNonEmptyId(payload.conversationId, payload.conversation_id);
+  if (!convId) return false;
+  const rootId = readNonEmptyId(payload.rootConversationId, payload.root_conversation_id);
+  const parentId = readNonEmptyId(payload.parentConversationId, payload.parent_conversation_id);
+  return Boolean(rootId && convId !== rootId || parentId && convId !== parentId);
+}
 function isFullAbsolutePath(dirPath) {
   return process.platform === "win32" ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\])/.test(dirPath) : path4.isAbsolute(dirPath);
 }
@@ -3548,8 +3561,8 @@ async function main() {
     const ruleLimitNotice = formatRuleLimitNotice(oversizedRuleFiles);
     let updateNotice = null;
     try {
-      const settings = await resolveUpdaterSettings();
-      if (settings.mode !== "off") {
+      const settings = isSubagentSession(payload) ? null : await resolveUpdaterSettings();
+      if (settings && settings.mode !== "off") {
         const [currentVersion, state] = await Promise.all([
           readInstalledVersion(pluginDir),
           readUpdateState(process.env, pluginDir)

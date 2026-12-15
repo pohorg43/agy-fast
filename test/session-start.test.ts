@@ -13,8 +13,10 @@ import {
 } from "../src/utils/snapshot.js";
 import {
   isPluginInstallDir,
+  isSubagentSession,
   resolveSessionWorkspaceDir,
 } from "../src/utils/session-workspace.js";
+import { readUpdateState, writeUpdateState } from "../src/utils/updater-core.js";
 
 const HOOK_SCRIPT = path.resolve(process.cwd(), "dist", "session-start.mjs");
 
@@ -2145,6 +2147,79 @@ describe("session-start hook", () => {
       assert.match(tightSnap, /Rules: docs\/AGENTS\.md/);
     } finally {
       await fs.rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("skips updater checks and preserves one-shot update notices for root sessions when invoked from a subagent", async () => {
+    const identityCases: Array<[Record<string, unknown>, boolean]> = [
+      [{ conversationId: "root-a", rootConversationId: "root-a" }, false],
+      [{ conversationId: "sub-b", rootConversationId: "root-a" }, true],
+      [{ conversation_id: "sub-b", root_conversation_id: "root-a" }, true],
+      [{ conversationId: "sub-b", parentConversationId: "root-a" }, true],
+      [{ conversation_id: "sub-b", parent_conversation_id: "root-a" }, true],
+      [{ conversationId: "solo-c" }, false],
+      [{ rootConversationId: "root-a" }, false],
+      [{ conversationId: "  ", rootConversationId: "root-a" }, false],
+      [{}, false],
+    ];
+    for (const [input, expected] of identityCases) {
+      assert.equal(isSubagentSession(input), expected, JSON.stringify(input));
+    }
+
+    const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "agy-fast-subagent-cache-"));
+    try {
+      const pluginDir = process.cwd();
+      const baseEnv: Record<string, string> = {
+        AGY_FAST_CACHE_DIR: cacheDir,
+        AGY_FAST_AUTO_UPDATE: "notify",
+        AGY_FAST_UPDATE_INTERVAL_HOURS: "4",
+        AGY_FAST_HOST: "cli-1.5.7",
+      };
+      const invoke = async (extraPayload: Record<string, string>) => {
+        const res = await runHook(JSON.stringify({ cwd: gitDir, ...extraPayload }), baseEnv);
+        assert.equal(res.code, 0, res.stderr);
+        return JSON.parse(res.stdout).injectSteps[0].systemMessage.systemMessage as string;
+      };
+
+      await writeUpdateState(
+        {
+          availableVersion: "9.9.9",
+          availableReason: "test release",
+          lastCheckAt: "2020-01-01T00:00:00.000Z",
+        },
+        { ...process.env, ...baseEnv },
+        pluginDir,
+      );
+
+      // Subagent preserves snapshot + compat guardrail, skips updater check & notice consumption
+      const subMsg = await invoke({ conversationId: "sub-1", rootConversationId: "root-0" });
+      assert.match(subMsg, /\[agy-fast startup snapshot\]/);
+      assert.match(subMsg, /Git: branch /);
+      assert.match(subMsg, /\[agy-fast compat\]/);
+      assert.doesNotMatch(subMsg, /Update available/);
+
+      const afterSub = await readUpdateState({ ...process.env, ...baseEnv }, pluginDir);
+      assert.equal(afterSub.notifiedAvailableVersion, undefined);
+      assert.equal(afterSub.lastCheckAttemptAt, undefined);
+
+      // Subsequent root session consumes the unconsumed one-shot notice (refresh lastCheckAt to avoid spawning network updater)
+      await writeUpdateState(
+        { lastCheckAt: new Date().toISOString() },
+        { ...process.env, ...baseEnv },
+        pluginDir,
+      );
+      const rootMsg = await invoke({ conversationId: "root-0", rootConversationId: "root-0" });
+      assert.match(rootMsg, /Update available: .* -> v9\.9\.9/);
+      assert.equal(
+        (await readUpdateState({ ...process.env, ...baseEnv }, pluginDir)).notifiedAvailableVersion,
+        "9.9.9",
+      );
+
+      // Second root session does not repeat the consumed notice
+      const rootMsg2 = await invoke({ conversationId: "root-2", rootConversationId: "root-2" });
+      assert.doesNotMatch(rootMsg2, /Update available/);
+    } finally {
+      await fs.rm(cacheDir, { recursive: true, force: true });
     }
   });
 });
