@@ -231,6 +231,60 @@ describe("workspace-cache", () => {
       assert.match(cachedRes.text, /\[function computeDelta L1-L4\]/);
     });
   });
+
+  it("invalidates enclosing outline cache after apply_edits rewrites the file", async () => {
+    clearWorkspaceCaches();
+    await withTempDir(async (dir) => {
+      const file = path.join(dir, "worker.ts");
+      await fs.writeFile(
+        file,
+        "export function computeDelta(a: number, b: number) {\n  const needle = a - b;\n  return needle * 2;\n}\n",
+        "utf8",
+      );
+      const files = [
+        { file: "worker.ts", lines: [{ lineNumber: 2, text: "  const needle = a - b;", isMatch: true }] },
+      ];
+
+      const first = await buildEnclosingSection({
+        header: "## Query 1 [text] const needle",
+        baseCwd: dir,
+        files,
+        extractSymbols,
+        scanTruncated: false,
+        useOutlineCache: true,
+      });
+      assert.match(first.text, /\[function computeDelta L1-L4\]/);
+      assert.equal(getWorkspaceCacheStats().outlines, 1);
+
+      const editRes = await runApplyEdits({
+        cwd: dir,
+        edits: [
+          {
+            path: "worker.ts",
+            hunks: [{ target: "export function computeDelta", replacement: "export function computeSigma" }],
+          },
+        ],
+      });
+      assert.equal(editRes.isError, false);
+      // apply_edits must invalidate the cached outline for the written file
+      assert.equal(getWorkspaceCacheStats().outlines, 0);
+
+      let extractCalls = 0;
+      const second = await buildEnclosingSection({
+        header: "## Query 1 [text] const needle",
+        baseCwd: dir,
+        files,
+        extractSymbols: (fp, content) => {
+          extractCalls += 1;
+          return extractSymbols(fp, content);
+        },
+        scanTruncated: false,
+        useOutlineCache: true,
+      });
+      assert.equal(extractCalls, 1);
+      assert.match(second.text, /\[function computeSigma L1-L4\]/);
+    });
+  });
 });
 
 describe("path-suggest", () => {

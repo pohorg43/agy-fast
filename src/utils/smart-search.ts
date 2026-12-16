@@ -372,6 +372,13 @@ export async function buildEnclosingSection(params: {
   budgetExceeded?: boolean;
   maxEnclosingFiles?: number;
   enclosingConcurrency?: number;
+  /**
+   * Reuse and populate the shared workspace outline cache when rendering
+   * enclosing sections. Only files whose cached stat fingerprint still
+   * matches skip re-extraction; apply_edits and external writes invalidate
+   * the cache (invalidateCachesAfterWrite / stat fingerprint), so callers
+   * keep observing fresh symbols.
+   */
   useOutlineCache?: boolean;
 }): Promise<RenderedSmartSection> {
   const {
