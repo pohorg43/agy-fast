@@ -23510,7 +23510,7 @@ function isOutlineOrSliceErrorSection(sec) {
   if (/^## (?:Outline|Skeleton|Symbols): [^\n]*\nERROR: /.test(sec)) {
     return true;
   }
-  if (/^## Symbols: [^\n]*\n--- Symbol '[^'\n]+' NOT FOUND ---/.test(sec) && !SYMBOLS_VALID_BLOCK_RE.test(sec)) {
+  if (/^## Symbols: [^\n]*\n--- Symbol '[^\n]+' NOT FOUND ---/.test(sec) && !SYMBOLS_VALID_BLOCK_RE.test(sec)) {
     return true;
   }
   return /^## Slice: [^\n]*\nERROR: /.test(sec) && !SLICE_VALID_BLOCK_RE.test(sec);
