@@ -1839,4 +1839,27 @@ describe("agy-fast --cli direct runner", () => {
     );
     assert.equal(codeFoundSym, 0);
   });
+
+  it("flags all-NOT-FOUND across multiple files but not partial success", () => {
+    // multi-file: one resolved symbol + one NOT FOUND => partial success, exit 0
+    assert.equal(
+      shouldCliExitNonZero("read_slices", {
+        text:
+          "## Symbols: ok.ts (1 lines)\n--- [function] present L1-L1 (of 1) ---\n1: export function present() {}\n" +
+          "## Symbols: other.ts (1 lines)\n--- Symbol 'nope' NOT FOUND ---\nAvailable symbols: present(L1)",
+        isError: false,
+      }),
+      false,
+    );
+    // multi-file: every target NOT FOUND => exit non-zero
+    assert.equal(
+      shouldCliExitNonZero("read_slices", {
+        text:
+          "## Symbols: a.ts (1 lines)\n--- Symbol 'x' NOT FOUND ---\nAvailable symbols: (none)\n" +
+          "## Symbols: b.ts (1 lines)\n--- Symbol 'y' NOT FOUND ---\nAvailable symbols: (none)",
+        isError: false,
+      }),
+      true,
+    );
+  });
 });
